@@ -1,0 +1,59 @@
+# Run with: promtool test rules alerts_test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 30s
+tests:
+  - name: healthy system is quiet
+    interval: 30s
+    input_series:
+      - {series: 'up{job="worker"}', values: 1x60}
+      - {series: 'jobrunner_queue_oldest_seconds{user="a"}', values: 900x60}
+      - {series: 'jobrunner_attempts_total{outcome="succeeded"}', values: 0+10x60}
+      - {series: 'jobrunner_reaped_total', values: 0x60}
+      - {series: 'jobrunner_heartbeat_errors_total', values: 0x60}
+    alert_rule_test:
+      - {eval_time: 25m, alertname: NoWorkers}
+      - {eval_time: 25m, alertname: QueueStuck}
+      - {eval_time: 25m, alertname: WorkersDying}
+      - {eval_time: 25m, alertname: DatabaseTrouble}
+      - {eval_time: 25m, alertname: InfraErrors}
+  - name: broken system is loud
+    interval: 30s
+    input_series:
+      - {series: 'up{job="worker"}', values: 0x60}
+      - {series: 'jobrunner_queue_oldest_seconds{user="a"}', values: 900x60}
+      - {series: 'jobrunner_attempts_total{outcome="succeeded"}', values: 5x60}
+      - {series: 'jobrunner_reaped_total', values: 0+1x60}
+      - {series: 'jobrunner_heartbeat_errors_total', values: 0+1x60}
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: NoWorkers
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "No worker is up, so no jobs are running."}
+      - eval_time: 25m
+        alertname: QueueStuck
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Jobs have been waiting over 10 minutes and nothing is finishing."}
+      - eval_time: 25m
+        alertname: WorkersDying
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "More than 5 jobs were taken back from dead workers in 10 minutes."}
+      - eval_time: 25m
+        alertname: DatabaseTrouble
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Workers are failing to reach the database."}
+  - name: platform errors
+    interval: 30s
+    input_series:
+      - {series: 'up{job="worker"}', values: 1x60}
+      - {series: 'jobrunner_attempts_total{outcome="succeeded"}', values: 0+9x60}
+      - {series: 'jobrunner_attempts_total{outcome="infra_error"}', values: 0+1x60}
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: InfraErrors
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Over 5% of attempts fail because of the platform rather than the job."}

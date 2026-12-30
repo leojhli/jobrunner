@@ -1,0 +1,28 @@
+groups:
+  - name: jobrunner
+    rules:
+      - alert: NoWorkers
+        expr: absent(up{job="worker"} == 1)
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "No worker is up, so no jobs are running."}
+      - alert: QueueStuck
+        expr: max(jobrunner_queue_oldest_seconds) > 600 and on() (sum(rate(jobrunner_attempts_total[10m])) == 0)
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "Jobs have been waiting over 10 minutes and nothing is finishing."}
+      - alert: WorkersDying
+        expr: sum(increase(jobrunner_reaped_total[10m])) > 5
+        labels: {severity: warning}
+        annotations: {summary: "More than 5 jobs were taken back from dead workers in 10 minutes."}
+      - alert: DatabaseTrouble
+        expr: sum(increase(jobrunner_heartbeat_errors_total[5m])) > 3
+        labels: {severity: warning}
+        annotations: {summary: "Workers are failing to reach the database."}
+      - alert: InfraErrors
+        expr: |
+          sum(rate(jobrunner_attempts_total{outcome="infra_error"}[10m]))
+            / sum(rate(jobrunner_attempts_total[10m])) > 0.05
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Over 5% of attempts fail because of the platform rather than the job."}

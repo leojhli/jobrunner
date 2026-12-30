@@ -1,0 +1,72 @@
+name: ci
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions: {contents: read}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: {POSTGRES_HOST_AUTH_METHOD: trust}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 20
+    env:
+      JR_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: {go-version-file: go.mod}
+      - name: Formatting and tidiness
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+          go mod tidy -diff
+      - run: go vet ./... && go vet -tags e2e ./test/...
+      - run: go test -race -timeout 10m ./...
+
+  config:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+      - name: Terraform (fake AWS, no account needed)
+        working-directory: deploy/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -input=false
+          terraform validate
+          terraform test
+      - name: Alert rules
+        run: >
+          docker run --rm -v "$PWD/deploy/k8s/monitoring:/w" -w /w --entrypoint promtool
+          prom/prometheus:v3.17.0 test rules alerts_test.yml
+      - name: Kubernetes files
+        run: |
+          kubectl kustomize deploy/k8s/local > /dev/null
+          kubectl kustomize deploy/k8s/aws > /dev/null
+      - run: shellcheck scripts/*.sh
+
+  e2e:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: {go-version-file: go.mod}
+      - run: scripts/local-up.sh
+      - name: Real containers, limits, isolation and a worker crash
+        run: JOBCTL_TOKEN=$(cat .local/admin-token) go test -tags e2e -v -timeout 10m ./test/e2e
+      - name: Show what went wrong
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl -n jobrunner logs deployment/api --tail 100
+          kubectl -n jobrunner logs -l app=worker --tail 200 --prefix

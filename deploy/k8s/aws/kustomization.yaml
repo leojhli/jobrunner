@@ -1,0 +1,6 @@
+# On AWS the database is RDS and the image comes from ECR; aws-up.sh fills both in.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - ../monitoring

@@ -1,0 +1,50 @@
+# Jobs run code we do not control. They may reach the public internet and DNS,
+# but nothing private: not the database, not the API, not other jobs, and not
+# the cloud metadata address (169.254.169.254), which hands out credentials.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-jobs
+  namespace: jobrunner-jobs
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# Metrics are for Prometheus only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api
+  namespace: jobrunner
+spec:
+  podSelector:
+    matchLabels: {app: api}
+  ingress:
+    - ports: [{port: 8080}]
+    - from: [{podSelector: {matchLabels: {app: prometheus}}}]
+      ports: [{port: 9090}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker
+  namespace: jobrunner
+spec:
+  podSelector:
+    matchLabels: {app: worker}
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: prometheus}}}]
+      ports: [{port: 9090}]

@@ -1,0 +1,84 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: worker
+  namespace: jobrunner
+---
+# Everything a worker may do in the cluster: manage pods in the jobs namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: job-pods
+  namespace: jobrunner-jobs
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, watch, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: job-pods
+  namespace: jobrunner-jobs
+subjects:
+  - {kind: ServiceAccount, name: worker, namespace: jobrunner}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: job-pods}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: jobrunner
+  labels: {app: worker}
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: worker}
+  template:
+    metadata:
+      labels: {app: worker, database-client: "true"}
+    spec:
+      serviceAccountName: worker
+      # JR_DRAIN (30s) for jobs to finish, plus time to stop the rest.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: jobrunner
+          command: [jobrunner-worker]
+          env:
+            - name: JR_DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: jobrunner, key: JR_DATABASE_URL}
+            - {name: JR_SLOTS, value: "8"}
+          ports:
+            - {name: metrics, containerPort: 9090}
+          startupProbe:
+            httpGet: {path: /healthz, port: metrics}
+            periodSeconds: 2
+            failureThreshold: 75
+          livenessProbe:
+            httpGet: {path: /healthz, port: metrics}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker-metrics
+  namespace: jobrunner
+spec:
+  clusterIP: None
+  selector: {app: worker}
+  ports:
+    - {name: metrics, port: 9090}

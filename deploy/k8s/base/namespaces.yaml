@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: jobrunner
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# User jobs run here, apart from the system. "baseline" blocks privileged and
+# host-access pods but still allows images that run as root.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: jobrunner-jobs
+  labels:
+    pod-security.kubernetes.io/enforce: baseline

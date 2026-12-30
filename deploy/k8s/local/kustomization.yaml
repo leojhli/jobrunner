@@ -1,0 +1,19 @@
+# Everything on a laptop: kind cluster, database included. Use scripts/local-up.sh.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - ../monitoring
+  - postgres.yaml
+images:
+  - {name: jobrunner, newName: jobrunner, newTag: dev}
+patches:
+  # Fixed ports that kind.yaml forwards to localhost.
+  - target: {kind: Service, name: api}
+    patch: |
+      - {op: add, path: /spec/type, value: NodePort}
+      - {op: add, path: /spec/ports/0/nodePort, value: 30080}
+  - target: {kind: Service, name: grafana}
+    patch: |
+      - {op: add, path: /spec/type, value: NodePort}
+      - {op: add, path: /spec/ports/0/nodePort, value: 30300}
