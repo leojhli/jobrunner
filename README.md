@@ -1,10 +1,12 @@
 # jobrunner
 
+[![ci](https://github.com/leojhli/jobrunner/actions/workflows/ci.yml/badge.svg)](https://github.com/leojhli/jobrunner/actions/workflows/ci.yml)
+
 Submit a container, and jobrunner queues it, runs it on Kubernetes, retries it if it fails, and keeps its output. If a worker dies in the middle of a job, another one picks the job up about ten seconds later.
 
 Written in Go on PostgreSQL and Kubernetes, with Prometheus and Grafana for monitoring and Terraform for AWS.
 
-> **Status:** tested against real PostgreSQL with simulated jobs and a fake Kubernetes API. It has not been run on a real cluster or on AWS yet.
+> **Status:** every push is tested on a real Kubernetes cluster (kind) with real containers. It has not been deployed to AWS yet.
 
 ```
 $ jobctl submit --follow --retries 2 --memory 64Mi busybox:1.37 -- echo hello
@@ -61,7 +63,7 @@ go test ./...                       # needs PostgreSQL; tests clean up after the
 go test -tags e2e -v ./test/e2e     # needs the local cluster and JOBCTL_TOKEN
 ```
 
-The first set covers racing claims, fairness, network partitions, stale workers, retries and permissions. The second uses real containers to check memory and CPU limits, network isolation, and a worker killed with SIGKILL. The CI workflow runs both.
+The first set covers racing claims, fairness, network partitions, stale workers, retries and permissions. The second uses real containers to check memory and CPU limits, network isolation, and a worker killed with SIGKILL. CI runs both on every push, the second on a fresh kind cluster.
 
 ## Benchmarks
 
@@ -77,7 +79,7 @@ These use the `sim` executor, which **acts jobs out without starting containers*
 | Jobs interrupted, lost, or run twice at once | 18, 0, 0 |
 | Kill to running again, 10 s lease | median 9.2 s, worst 10.2 s |
 
-**Not run yet:** anything with real containers. The cluster setup, the `test/e2e` tests and the CI workflow are written, but have never been run. With the local cluster up, measure with:
+**Not measured yet:** speed and recovery time with real containers. The cluster tests check that recovery works, not how long it takes. With the local cluster up:
 
 ```bash
 go build -o bin/ ./cmd/bench
